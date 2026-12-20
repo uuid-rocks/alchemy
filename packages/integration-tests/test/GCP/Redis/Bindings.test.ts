@@ -8,7 +8,13 @@ import * as redis from "@distilled.cloud/gcp/redis_v1";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import { expectProbe } from "../bindingHost.ts";
-import RedisBindingsHost, { Acl, Cache, WRITTEN_VALUE, slow } from "./fixtures/bindings-host.ts";
+import RedisBindingsHost, {
+  Acl,
+  Cache,
+  WRITTEN_VALUE,
+  sha256,
+  slow,
+} from "./fixtures/bindings-host.ts";
 
 const testOptions = { providers: GCP.providers() };
 const { test, beforeAll, afterAll } = Test.make(testOptions);
@@ -112,14 +118,13 @@ describe(
         "reads the AUTH string, granted admin scoped to the instance",
         (_stack) =>
           Effect.gen(function* () {
-            const auth = yield* expectProbe<{ authString?: string }>(baseUrl, "getAuthString");
+            const auth = yield* expectProbe<{ sha256?: string }>(baseUrl, "getAuthString");
             const direct = yield* redis.getAuthStringProjectsLocationsInstances({
               name: cacheName!,
             });
-            expect(auth.authString).toEqual(
-              direct.authString === undefined ? undefined : Redacted.value(direct.authString),
-            );
-            expect(auth.authString?.length ?? 0).toBeGreaterThan(0);
+            const authString = direct.authString ? Redacted.value(direct.authString) : "";
+            expect(authString.length).toBeGreaterThan(0);
+            expect(auth.sha256).toEqual(yield* Effect.sync(() => sha256(authString)));
             expect(yield* hostProjectGrants).toContainEqual([
               "roles/redis.admin",
               scoped(cacheName!),

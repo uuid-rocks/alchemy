@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as GCP from "@alchemy.run/gcp";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -24,6 +25,8 @@ export const Acl = GCP.Redis.AclPolicy("Acl", {
   rules: [{ username: "reader", rule: "on ~cache:* +get" }],
 });
 
+export const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+
 export const WRITTEN_KEY = "bindings:written";
 export const WRITTEN_VALUE = "from-write-redis";
 
@@ -35,10 +38,11 @@ const instanceProbes = Effect.gen(function* () {
   const readWrite = yield* GCP.Redis.ReadWriteRedis(Cache);
   return {
     getInstance: getInstance(),
+    // A digest, not the AUTH string: the probe route is public.
     getAuthString: getAuthString().pipe(
-      Effect.map(({ authString }) => ({
-        authString: authString === undefined ? undefined : Redacted.value(authString),
-      })),
+      Effect.flatMap(({ authString }) =>
+        Effect.sync(() => ({ sha256: authString && sha256(Redacted.value(authString)) })),
+      ),
     ),
     writeRedis: Effect.gen(function* () {
       yield* write.set(WRITTEN_KEY, WRITTEN_VALUE);
